@@ -1,0 +1,84 @@
+---
+import PaginationBar from "@components/control/PaginationBar.astro";
+import PostPage from "@components/PostPage.astro";
+import { PAGE_SIZE } from "../../constants/constants";
+import MainGridLayout from "../../layouts/MainGridLayout.astro";
+import { getSortedPosts } from "../../utils/content-utils";
+
+export async function getStaticPaths() {
+	const allPosts = await getSortedPosts();
+	const paths = [];
+
+	const allLastPage = Math.max(1, Math.ceil(allPosts.length / PAGE_SIZE));
+	for (let page = 2; page <= allLastPage; page++) {
+		paths.push({
+			params: { path: `page/${page}` },
+			props: {
+				title: "归档",
+				basePath: "/archives/",
+				posts: allPosts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+				currentPage: page,
+				lastPage: allLastPage,
+			},
+		});
+	}
+
+	const byYear = new Map<number, typeof allPosts>();
+	const byYearMonth = new Map<string, typeof allPosts>();
+	for (const post of allPosts) {
+		const d = post.data.published;
+		const year = d.getUTCFullYear();
+		const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+		const yearPosts = byYear.get(year) ?? [];
+		yearPosts.push(post);
+		byYear.set(year, yearPosts);
+		const key = `${year}/${month}`;
+		const ymPosts = byYearMonth.get(key) ?? [];
+		ymPosts.push(post);
+		byYearMonth.set(key, ymPosts);
+	}
+
+	for (const [year, yearPosts] of [...byYear.entries()].sort((a, b) => b[0] - a[0])) {
+		const last = Math.max(1, Math.ceil(yearPosts.length / PAGE_SIZE));
+		for (let page = 1; page <= last; page++) {
+			paths.push({
+				params: { path: page === 1 ? `${year}` : `${year}/page/${page}` },
+				props: {
+					title: `${year} 年归档`,
+					basePath: `/archives/${year}/`,
+					posts: yearPosts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+					currentPage: page,
+					lastPage: last,
+				},
+			});
+		}
+	}
+
+	for (const [key, monthPosts] of [...byYearMonth.entries()].sort((a, b) =>
+		b[0].localeCompare(a[0]),
+	)) {
+		const last = Math.max(1, Math.ceil(monthPosts.length / PAGE_SIZE));
+		for (let page = 1; page <= last; page++) {
+			paths.push({
+				params: { path: page === 1 ? key : `${key}/page/${page}` },
+				props: {
+					title: `${key.replace("/", " 年 ")} 月归档`,
+					basePath: `/archives/${key}/`,
+					posts: monthPosts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+					currentPage: page,
+					lastPage: last,
+				},
+			});
+		}
+	}
+
+	return paths;
+}
+
+const { title, basePath, posts, currentPage, lastPage } = Astro.props;
+---
+
+<MainGridLayout title={title}>
+    <PostPage posts={posts}></PostPage>
+    <PaginationBar class="mx-auto onload-animation" currentPage={currentPage} lastPage={lastPage} basePath={basePath} style={`animation-delay: calc(var(--content-delay) + ${posts.length * 50}ms)`}></PaginationBar>
+</MainGridLayout>

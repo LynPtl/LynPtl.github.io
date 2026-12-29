@@ -2,7 +2,7 @@ module.exports = {
   ci: {
     collect: {
       // Tell Lighthouse CI to run on the built static files
-      staticDistDir: './public',
+      staticDistDir: './dist',
     },
     assert: {
       // Define the performance budget

@@ -1,0 +1,51 @@
+---
+import PaginationBar from "@components/control/PaginationBar.astro";
+import PostPage from "@components/PostPage.astro";
+import { PAGE_SIZE } from "../../constants/constants";
+import MainGridLayout from "../../layouts/MainGridLayout.astro";
+import {
+	getPostsByTag,
+	getSortedPosts,
+	getTagList,
+} from "@utils/content-utils";
+
+export async function getStaticPaths() {
+	const posts = await getSortedPosts();
+	const tags = await getTagList();
+	const paths = [];
+
+	for (const tag of tags) {
+		const tagPosts = getPostsByTag(posts, tag.name);
+		const lastPage = Math.max(1, Math.ceil(tagPosts.length / PAGE_SIZE));
+		for (let page = 1; page <= lastPage; page++) {
+			paths.push({
+				params: {
+					tag: page === 1 ? tag.slug : `${tag.slug}/page/${page}`,
+				},
+				props: {
+					tag,
+					posts: tagPosts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+					currentPage: page,
+					lastPage,
+				},
+			});
+		}
+	}
+
+	return paths;
+}
+
+const { tag, posts, currentPage, lastPage } = Astro.props;
+const basePath = `/tags/${tag.slug}/`;
+---
+
+<MainGridLayout title={`${tag.name} - 标签`} description={`标签 ${tag.name} 下的文章`}>
+    <div class="card-base px-6 py-4 mb-4">
+        <div class="flex items-center justify-between text-90">
+            <div class="font-bold text-2xl">{tag.name}</div>
+            <div class="text-sm text-50">{tag.count} 篇文章</div>
+        </div>
+    </div>
+    <PostPage posts={posts}></PostPage>
+    <PaginationBar class="mx-auto onload-animation" currentPage={currentPage} lastPage={lastPage} basePath={basePath} style={`animation-delay: calc(var(--content-delay) + ${posts.length * 50}ms)`}></PaginationBar>
+</MainGridLayout>

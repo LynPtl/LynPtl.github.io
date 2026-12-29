@@ -1,0 +1,31 @@
+---
+import PaginationBar from "@components/control/PaginationBar.astro";
+import PostPage from "@components/PostPage.astro";
+import { PAGE_SIZE } from "../../constants/constants";
+import MainGridLayout from "../../layouts/MainGridLayout.astro";
+import { getSortedPosts } from "../../utils/content-utils";
+
+export async function getStaticPaths() {
+	const allPosts = await getSortedPosts();
+	const lastPage = Math.max(1, Math.ceil(allPosts.length / PAGE_SIZE));
+	const paths = [];
+	for (let page = 2; page <= lastPage; page++) {
+		paths.push({
+			params: { page: String(page) },
+			props: {
+				posts: allPosts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+				currentPage: page,
+				lastPage,
+			},
+		});
+	}
+	return paths;
+}
+
+const { posts, currentPage, lastPage } = Astro.props;
+---
+
+<MainGridLayout>
+    <PostPage posts={posts}></PostPage>
+    <PaginationBar class="mx-auto onload-animation" currentPage={currentPage} lastPage={lastPage} basePath="/" style={`animation-delay: calc(var(--content-delay) + ${posts.length * 50}ms)`}></PaginationBar>
+</MainGridLayout>

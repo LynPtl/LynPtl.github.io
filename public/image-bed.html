@@ -54,24 +54,20 @@
             margin: 0.5rem 0 1rem;
         }
 
-        .auth-row {
-            display: flex;
+        .login-button {
+            display: inline-flex;
+            align-items: center;
             justify-content: center;
-            gap: 0.5rem;
+            padding: 0.65rem 1.2rem;
+            border-radius: 8px;
+            background: #24292f;
+            color: #fff;
+            text-decoration: none;
+            font-weight: 600;
         }
 
-        #tokenInput {
-            flex: 1;
-            min-width: 0;
-            padding: 0.55rem 0.75rem;
-            border: 1px solid #ccc;
-            border-radius: 6px;
-            font: inherit;
-        }
-
-        #unlockButton {
-            padding: 0.55rem 1rem;
-            cursor: pointer;
+        .login-button:hover {
+            background: #32383f;
         }
 
         .auth-status {
@@ -219,11 +215,8 @@
             Back to Blog
         </a>
         <h1>Image Uploader</h1>
-        <p class="auth-hint">Enter your upload token to unlock the uploader.</p>
-        <div class="auth-row">
-            <input type="password" id="tokenInput" placeholder="Upload token" autocomplete="current-password">
-            <button id="unlockButton" type="button">Unlock</button>
-        </div>
+        <p class="auth-hint">Sign in with GitHub to unlock the uploader.</p>
+        <a id="loginButton" class="login-button" href="#">Sign in with GitHub</a>
         <div id="authStatus" class="auth-status" role="status"></div>
     </div>
 
@@ -237,7 +230,7 @@
             Back to Blog
         </a>
         <h1>Image Uploader</h1>
-        <button id="forgetTokenButton" class="forget-button" type="button">Lock</button>
+        <button id="signOutButton" class="forget-button" type="button">Sign out</button>
         <div id="dropZone">
             <p>Drag & Drop files here, or paste an image anywhere on the page.</p>
             <button id="selectButton">Click to Select Files</button>
@@ -272,16 +265,16 @@
 
     <script>
         const WORKER_URL = 'https://imageuploader.ptlantern.workers.dev';
-        const TOKEN_STORAGE_KEY = 'imageBedUploadToken';
+        const SESSION_STORAGE_KEY = 'imageBedSessionToken';
+        const LEGACY_TOKEN_STORAGE_KEY = 'imageBedUploadToken';
 
         // DOM Elements
         const authGate = document.getElementById('authGate');
         const uploaderCard = document.getElementById('uploaderCard');
         const historyCard = document.getElementById('history');
-        const tokenInput = document.getElementById('tokenInput');
-        const unlockButton = document.getElementById('unlockButton');
+        const loginButton = document.getElementById('loginButton');
         const authStatus = document.getElementById('authStatus');
-        const forgetTokenButton = document.getElementById('forgetTokenButton');
+        const signOutButton = document.getElementById('signOutButton');
         const selectButton = document.getElementById('selectButton');
         const dropZone = document.getElementById('dropZone');
         const fileInput = document.getElementById('fileInput');
@@ -296,7 +289,7 @@
         const clearHistoryButton = document.getElementById('clearHistoryButton');
 
         let lastUploadBatch = [];
-        let uploadToken = '';
+        let sessionToken = '';
 
         // --- Auth Logic ---
         function showAuthGate(message = '') {
@@ -304,7 +297,7 @@
             uploaderCard.hidden = true;
             historyCard.hidden = true;
             authStatus.textContent = message;
-            tokenInput.focus();
+            loginButton.focus();
         }
 
         function showUploader() {
@@ -314,7 +307,28 @@
             authStatus.textContent = '';
         }
 
-        async function verifyToken(token) {
+        function clearSession() {
+            sessionToken = '';
+            localStorage.removeItem(SESSION_STORAGE_KEY);
+            localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+        }
+
+        function authErrorMessage(code) {
+            switch (code) {
+                case 'not_configured':
+                    return 'GitHub login is not configured on the Worker yet.';
+                case 'access_denied':
+                    return 'GitHub sign-in was cancelled.';
+                case 'not_allowed':
+                    return 'This GitHub account is not allowed to upload.';
+                case 'invalid_state':
+                    return 'Sign-in session expired. Please try again.';
+                default:
+                    return 'GitHub sign-in failed. Please try again.';
+            }
+        }
+
+        async function verifySession(token) {
             const response = await fetch(WORKER_URL, {
                 method: 'GET',
                 headers: { Authorization: `Bearer ${token}` },
@@ -324,36 +338,37 @@
             throw new Error(`HTTP ${response.status}`);
         }
 
-        async function unlockWithToken(rawToken, options = {}) {
-            const token = rawToken.trim();
-            if (!token) {
-                if (!options.auto) authStatus.textContent = 'Please enter the upload token.';
+        async function initAuth() {
+            const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+            const returnedToken = hash.get('auth');
+            const returnedError = hash.get('auth_error');
+            if (returnedToken || returnedError) {
+                history.replaceState(null, '', location.pathname + location.search);
+            }
+            if (returnedError) {
+                showAuthGate(authErrorMessage(returnedError));
                 return;
             }
-            unlockButton.disabled = true;
-            const previousLabel = unlockButton.textContent;
-            unlockButton.textContent = 'Checking...';
+            const token = returnedToken || localStorage.getItem(SESSION_STORAGE_KEY);
+            if (!token) {
+                showAuthGate();
+                return;
+            }
             try {
-                const ok = await verifyToken(token);
+                const ok = await verifySession(token);
                 if (!ok) {
-                    localStorage.removeItem(TOKEN_STORAGE_KEY);
-                    uploadToken = '';
-                    authStatus.textContent = options.auto
-                        ? 'Saved token is no longer valid. Enter the new token.'
-                        : 'Invalid upload token.';
+                    clearSession();
+                    showAuthGate('Session expired. Please sign in with GitHub again.');
                     return;
                 }
-                uploadToken = token;
-                localStorage.setItem(TOKEN_STORAGE_KEY, token);
-                tokenInput.value = '';
+                sessionToken = token;
+                localStorage.setItem(SESSION_STORAGE_KEY, token);
+                localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
                 showUploader();
                 renderHistory();
             } catch (error) {
-                console.error('Token verification failed', error);
-                authStatus.textContent = 'Could not verify token. Check your connection or Worker deployment.';
-            } finally {
-                unlockButton.disabled = false;
-                unlockButton.textContent = previousLabel;
+                console.error('Session verification failed', error);
+                showAuthGate('Could not verify your session. Check your connection and try again.');
             }
         }
 
@@ -421,26 +436,13 @@
         // --- Event Listeners ---
         window.addEventListener('DOMContentLoaded', () => {
             renderHistory();
-            const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-            if (savedToken) {
-                unlockWithToken(savedToken, { auto: true });
-            } else {
-                tokenInput.focus();
-            }
+            initAuth();
         });
-        unlockButton.addEventListener('click', () => unlockWithToken(tokenInput.value));
-        tokenInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                unlockWithToken(tokenInput.value);
-            }
-        });
-        forgetTokenButton.addEventListener('click', () => {
-            localStorage.removeItem(TOKEN_STORAGE_KEY);
-            uploadToken = '';
-            tokenInput.value = '';
+        loginButton.href = `${WORKER_URL}/auth/login`;
+        signOutButton.addEventListener('click', () => {
+            clearSession();
             statusDiv.textContent = '';
-            showAuthGate('Uploader locked.');
+            showAuthGate('Signed out.');
         });
         selectButton.addEventListener('click', () => fileInput.click());
         clearHistoryButton.addEventListener('click', clearHistory);
@@ -451,8 +453,8 @@
 
         window.addEventListener('paste', (e) => {
             if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return;
-            if (!uploadToken) {
-                showAuthGate('Enter the upload token first.');
+            if (!sessionToken) {
+                showAuthGate('Please sign in with GitHub first.');
                 return;
             }
             const files = Array.from(e.clipboardData.files).filter(file => file.type.startsWith('image/'));
@@ -484,8 +486,8 @@
         // --- Core Upload Logic ---
         async function handleFiles(files) {
             if (files.length === 0) return;
-            if (!uploadToken) {
-                showAuthGate('Enter the upload token first.');
+            if (!sessionToken) {
+                showAuthGate('Please sign in with GitHub first.');
                 return;
             }
 
@@ -520,7 +522,7 @@
                 formData.append('file', file);
                 return fetch(WORKER_URL, {
                     method: 'POST',
-                    headers: { Authorization: `Bearer ${uploadToken}` },
+                    headers: { Authorization: `Bearer ${sessionToken}` },
                     body: formData
                 })
                     .then(response => {
@@ -551,10 +553,8 @@
             });
 
             if (unauthorized) {
-                localStorage.removeItem(TOKEN_STORAGE_KEY);
-                uploadToken = '';
-                tokenInput.value = '';
-                showAuthGate('Upload token is invalid or expired. Enter it again to unlock.');
+                clearSession();
+                showAuthGate('Session expired. Please sign in with GitHub again.');
                 return;
             }
 

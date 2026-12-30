@@ -195,6 +195,36 @@ const bannerOffset =
 		@apply opacity-0 -translate-y-16
 	}
 }
+
+@media (max-width: 1023px) {
+	.enable-banner #banner-wrapper {
+		top: 0 !important;
+		height: var(--banner-height);
+	}
+
+	.enable-banner #banner {
+		height: var(--banner-height);
+		transform: none !important;
+		background-color: #16203a;
+	}
+
+	.enable-banner #banner::before {
+		content: "";
+		position: absolute;
+		inset: -12px;
+		background: url("/banner.webp") center / cover no-repeat;
+		filter: blur(16px) brightness(0.72);
+		transform: scale(1.12);
+		pointer-events: none;
+	}
+
+	.enable-banner #banner > img {
+		position: relative;
+		z-index: 1;
+		object-fit: contain !important;
+		object-position: center center !important;
+	}
+}
 </style>
 
 <script>

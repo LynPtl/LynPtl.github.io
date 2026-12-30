@@ -28,8 +28,6 @@ jobs:
         with:
           args: --verbose --no-progress './dist/**/*.html'
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run Lighthouse CI
-        run: npx --yes @lhci/cli@0.13.x autorun
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

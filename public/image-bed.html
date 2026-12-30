@@ -48,6 +48,54 @@
             color: #007bff;
         }
 
+        .auth-hint {
+            color: #666;
+            font-size: 0.92rem;
+            margin: 0.5rem 0 1rem;
+        }
+
+        .auth-row {
+            display: flex;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        #tokenInput {
+            flex: 1;
+            min-width: 0;
+            padding: 0.55rem 0.75rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font: inherit;
+        }
+
+        #unlockButton {
+            padding: 0.55rem 1rem;
+            cursor: pointer;
+        }
+
+        .auth-status {
+            min-height: 1.2em;
+            margin-top: 0.8rem;
+            color: #c0392b;
+            font-size: 0.85rem;
+        }
+
+        .forget-button {
+            position: absolute;
+            top: 1rem;
+            right: 1.5rem;
+            background: none;
+            border: none;
+            color: #007bff;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        .forget-button:hover {
+            text-decoration: underline;
+        }
+
         #dropZone {
             border: 2px dashed #ccc;
             padding: 2rem;
@@ -161,7 +209,7 @@
 
 <body>
 
-    <div class="container uploader">
+    <div class="container" id="authGate">
         <a href="https://lynptl.github.io" class="back-link">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -171,6 +219,25 @@
             Back to Blog
         </a>
         <h1>Image Uploader</h1>
+        <p class="auth-hint">Enter your upload token to unlock the uploader.</p>
+        <div class="auth-row">
+            <input type="password" id="tokenInput" placeholder="Upload token" autocomplete="current-password">
+            <button id="unlockButton" type="button">Unlock</button>
+        </div>
+        <div id="authStatus" class="auth-status" role="status"></div>
+    </div>
+
+    <div class="container uploader" id="uploaderCard" hidden>
+        <a href="https://lynptl.github.io" class="back-link">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                <polyline points="9 22 9 12 15 12 15 22"></polyline>
+            </svg>
+            Back to Blog
+        </a>
+        <h1>Image Uploader</h1>
+        <button id="forgetTokenButton" class="forget-button" type="button">Lock</button>
         <div id="dropZone">
             <p>Drag & Drop files here, or paste an image anywhere on the page.</p>
             <button id="selectButton">Click to Select Files</button>
@@ -195,7 +262,7 @@
         <div id="status"></div>
     </div>
 
-    <div class="container" id="history">
+    <div class="container" id="history" hidden>
         <h2>
             <span>Upload History</span>
             <button id="clearHistoryButton">(Clear All)</button>
@@ -204,18 +271,17 @@
     </div>
 
     <script>
-        // verify
-        (function () {
-            const SECRET_TOKEN = '01998bfb-7555-7c41-bccb-ddcb26889252'
-            const urlParams = new URLSearchParams(window.location.search)
-            if (urlParams.get('access_token') != SECRET_TOKEN) {
-                document.body.innerHTML = '<h1 style="font-family: sans-serif; text-align: center; margin-top: 2rem;">Access Denied</h1>';
-                throw new Error('Incalid or missing access token.')
-            }
-        })();
         const WORKER_URL = 'https://imageuploader.ptlantern.workers.dev';
+        const TOKEN_STORAGE_KEY = 'imageBedUploadToken';
 
         // DOM Elements
+        const authGate = document.getElementById('authGate');
+        const uploaderCard = document.getElementById('uploaderCard');
+        const historyCard = document.getElementById('history');
+        const tokenInput = document.getElementById('tokenInput');
+        const unlockButton = document.getElementById('unlockButton');
+        const authStatus = document.getElementById('authStatus');
+        const forgetTokenButton = document.getElementById('forgetTokenButton');
         const selectButton = document.getElementById('selectButton');
         const dropZone = document.getElementById('dropZone');
         const fileInput = document.getElementById('fileInput');
@@ -230,6 +296,66 @@
         const clearHistoryButton = document.getElementById('clearHistoryButton');
 
         let lastUploadBatch = [];
+        let uploadToken = '';
+
+        // --- Auth Logic ---
+        function showAuthGate(message = '') {
+            authGate.hidden = false;
+            uploaderCard.hidden = true;
+            historyCard.hidden = true;
+            authStatus.textContent = message;
+            tokenInput.focus();
+        }
+
+        function showUploader() {
+            authGate.hidden = true;
+            uploaderCard.hidden = false;
+            historyCard.hidden = false;
+            authStatus.textContent = '';
+        }
+
+        async function verifyToken(token) {
+            const response = await fetch(WORKER_URL, {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (response.ok) return true;
+            if (response.status === 401) return false;
+            throw new Error(`HTTP ${response.status}`);
+        }
+
+        async function unlockWithToken(rawToken, options = {}) {
+            const token = rawToken.trim();
+            if (!token) {
+                if (!options.auto) authStatus.textContent = 'Please enter the upload token.';
+                return;
+            }
+            unlockButton.disabled = true;
+            const previousLabel = unlockButton.textContent;
+            unlockButton.textContent = 'Checking...';
+            try {
+                const ok = await verifyToken(token);
+                if (!ok) {
+                    localStorage.removeItem(TOKEN_STORAGE_KEY);
+                    uploadToken = '';
+                    authStatus.textContent = options.auto
+                        ? 'Saved token is no longer valid. Enter the new token.'
+                        : 'Invalid upload token.';
+                    return;
+                }
+                uploadToken = token;
+                localStorage.setItem(TOKEN_STORAGE_KEY, token);
+                tokenInput.value = '';
+                showUploader();
+                renderHistory();
+            } catch (error) {
+                console.error('Token verification failed', error);
+                authStatus.textContent = 'Could not verify token. Check your connection or Worker deployment.';
+            } finally {
+                unlockButton.disabled = false;
+                unlockButton.textContent = previousLabel;
+            }
+        }
 
         // --- History Logic ---
         function getHistory() {
@@ -293,7 +419,29 @@
         }
 
         // --- Event Listeners ---
-        window.addEventListener('DOMContentLoaded', renderHistory);
+        window.addEventListener('DOMContentLoaded', () => {
+            renderHistory();
+            const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+            if (savedToken) {
+                unlockWithToken(savedToken, { auto: true });
+            } else {
+                tokenInput.focus();
+            }
+        });
+        unlockButton.addEventListener('click', () => unlockWithToken(tokenInput.value));
+        tokenInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                unlockWithToken(tokenInput.value);
+            }
+        });
+        forgetTokenButton.addEventListener('click', () => {
+            localStorage.removeItem(TOKEN_STORAGE_KEY);
+            uploadToken = '';
+            tokenInput.value = '';
+            statusDiv.textContent = '';
+            showAuthGate('Uploader locked.');
+        });
         selectButton.addEventListener('click', () => fileInput.click());
         clearHistoryButton.addEventListener('click', clearHistory);
         fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
@@ -302,6 +450,11 @@
         dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
 
         window.addEventListener('paste', (e) => {
+            if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return;
+            if (!uploadToken) {
+                showAuthGate('Enter the upload token first.');
+                return;
+            }
             const files = Array.from(e.clipboardData.files).filter(file => file.type.startsWith('image/'));
             if (files.length > 0) {
                 handleFiles(files);
@@ -331,6 +484,10 @@
         // --- Core Upload Logic ---
         async function handleFiles(files) {
             if (files.length === 0) return;
+            if (!uploadToken) {
+                showAuthGate('Enter the upload token first.');
+                return;
+            }
 
             statusDiv.textContent = `Preparing ${files.length} file(s)...`;
             lastUploadBatch = [];
@@ -361,8 +518,17 @@
             const uploadPromises = filesToUpload.map(file => {
                 const formData = new FormData();
                 formData.append('file', file);
-                return fetch(WORKER_URL, { method: 'POST', body: formData })
+                return fetch(WORKER_URL, {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${uploadToken}` },
+                    body: formData
+                })
                     .then(response => {
+                        if (response.status === 401) {
+                            const error = new Error('Unauthorized');
+                            error.code = 'UNAUTHORIZED';
+                            throw error;
+                        }
                         if (!response.ok) { return response.text().then(text => { throw new Error(`Upload failed for ${file.name}: ${text}`) }); }
                         return response.json();
                     });
@@ -371,6 +537,7 @@
             const results = await Promise.allSettled(uploadPromises);
             let successfulUploads = [];
             let failedUploads = [];
+            let unauthorized = false;
 
             results.forEach(result => {
                 if (result.status === 'fulfilled') {
@@ -378,9 +545,18 @@
                     successfulUploads.push(newItem);
                     saveToHistory(newItem);
                 } else {
+                    if (result.reason?.code === 'UNAUTHORIZED') unauthorized = true;
                     failedUploads.push(result.reason.message);
                 }
             });
+
+            if (unauthorized) {
+                localStorage.removeItem(TOKEN_STORAGE_KEY);
+                uploadToken = '';
+                tokenInput.value = '';
+                showAuthGate('Upload token is invalid or expired. Enter it again to unlock.');
+                return;
+            }
 
             lastUploadBatch = successfulUploads.map(item => item.markdown);
 

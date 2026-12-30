@@ -16,8 +16,8 @@ export const siteConfig: SiteConfig = {
 		fixed: false,
 	},
 	banner: {
-		enable: false,
-		src: "",
+		enable: true,
+		src: "/banner.webp",
 		position: "center",
 		credit: {
 			enable: false,
